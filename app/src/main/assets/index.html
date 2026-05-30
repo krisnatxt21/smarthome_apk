@@ -1,0 +1,999 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Smart Home Dashboard</title>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      :root {
+        --bg: #0f1117;
+        --surface: #1a1d27;
+        --card: #21253a;
+        --border: #2e3350;
+        --accent: #4f8ef7;
+        --accent2: #7c5cfc;
+        --green: #22c55e;
+        --red: #ef4444;
+        --yellow: #f59e0b;
+        --text: #e2e8f0;
+        --muted: #64748b;
+        --radius: 16px;
+      }
+
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Segoe UI", system-ui, sans-serif;
+        min-height: 100vh;
+        padding: 24px 16px;
+      }
+
+      header {
+        max-width: 960px;
+        margin: 0 auto 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .logo-icon {
+        font-size: 28px;
+      }
+      .logo h1 {
+        font-size: 1.4rem;
+        font-weight: 700;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      .logo p {
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+
+      .status-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 50px;
+        padding: 8px 16px;
+        font-size: 0.8rem;
+      }
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--muted);
+        transition: background 0.3s;
+      }
+      .dot.connected {
+        background: var(--green);
+        box-shadow: 0 0 6px var(--green);
+      }
+      .dot.connecting {
+        background: var(--yellow);
+        animation: blink 1s infinite;
+      }
+      .dot.error {
+        background: var(--red);
+      }
+
+      @keyframes blink {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.3;
+        }
+      }
+
+      .grid {
+        max-width: 960px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: auto auto auto;
+        grid-template-areas:
+          "relay door extra"
+          "gas   gas  gas"
+          "log   log  log";
+        gap: 16px;
+      }
+
+      .relay-card {
+        grid-area: relay;
+      }
+      .door-card {
+        grid-area: door;
+      }
+      .extra-card {
+        grid-area: extra;
+      }
+      .gas-card {
+        grid-area: gas;
+      }
+      .log-card {
+        grid-area: log;
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 20px;
+        transition: border-color 0.2s;
+      }
+      .card:hover {
+        border-color: var(--accent);
+      }
+
+      .card-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+      .card-icon {
+        font-size: 20px;
+        width: 42px;
+        height: 42px;
+        background: var(--surface);
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .card-title {
+        font-size: 0.95rem;
+        font-weight: 600;
+      }
+      .card-sub {
+        font-size: 0.72rem;
+        color: var(--muted);
+      }
+
+      .relay-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .relay-item {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .relay-label {
+        font-size: 0.78rem;
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .toggle-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .toggle-status {
+        font-size: 0.75rem;
+        font-weight: 600;
+      }
+      .toggle-status.on {
+        color: var(--green);
+      }
+      .toggle-status.off {
+        color: var(--muted);
+      }
+
+      .toggle {
+        position: relative;
+        width: 44px;
+        height: 24px;
+        cursor: pointer;
+      }
+      .toggle input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+      .slider {
+        position: absolute;
+        inset: 0;
+        background: var(--border);
+        border-radius: 24px;
+        transition: background 0.3s;
+      }
+      .slider::before {
+        content: "";
+        position: absolute;
+        width: 18px;
+        height: 18px;
+        left: 3px;
+        top: 3px;
+        background: white;
+        border-radius: 50%;
+        transition: transform 0.3s;
+      }
+      .toggle input:checked + .slider {
+        background: var(--green);
+      }
+      .toggle input:checked + .slider::before {
+        transform: translateX(20px);
+      }
+
+      .servo-btns {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .btn {
+        padding: 12px;
+        border: none;
+        border-radius: 10px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+      .btn:active {
+        transform: scale(0.96);
+      }
+      .btn-open {
+        background: rgba(34, 197, 94, 0.15);
+        color: var(--green);
+        border: 1px solid rgba(34, 197, 94, 0.3);
+      }
+      .btn-open:hover {
+        background: rgba(34, 197, 94, 0.25);
+      }
+      .btn-close {
+        background: rgba(239, 68, 68, 0.15);
+        color: var(--red);
+        border: 1px solid rgba(239, 68, 68, 0.3);
+      }
+      .btn-close:hover {
+        background: rgba(239, 68, 68, 0.25);
+      }
+
+      .servo-state {
+        text-align: center;
+        margin-top: 10px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 6px;
+        border-radius: 8px;
+        background: var(--surface);
+      }
+      .servo-state.open {
+        color: var(--green);
+      }
+      .servo-state.closed {
+        color: var(--red);
+      }
+      .servo-state.unknown {
+        color: var(--muted);
+      }
+
+      .gas-card {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+      }
+      .gas-card .card-header {
+        margin-bottom: 0;
+        flex-shrink: 0;
+      }
+
+      .gas-main {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        flex-shrink: 0;
+        min-width: 110px;
+      }
+      .gas-value {
+        font-size: 3rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+      }
+      .gas-unit {
+        font-size: 0.72rem;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+
+      .gas-right {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .gas-bar-wrap {
+        background: var(--surface);
+        border-radius: 8px;
+        height: 12px;
+        overflow: hidden;
+      }
+      .gas-bar {
+        height: 100%;
+        border-radius: 8px;
+        transition:
+          width 0.6s ease,
+          background 0.6s;
+        width: 0%;
+      }
+      .gas-status {
+        text-align: center;
+        font-size: 0.82rem;
+        font-weight: 600;
+        padding: 8px 12px;
+        border-radius: 8px;
+      }
+      .gas-status.safe {
+        background: rgba(34, 197, 94, 0.15);
+        color: var(--green);
+      }
+      .gas-status.danger {
+        background: rgba(239, 68, 68, 0.15);
+        color: var(--red);
+        animation: blink 0.8s infinite;
+      }
+      .gas-status.warning {
+        background: rgba(245, 158, 11, 0.15);
+        color: var(--yellow);
+      }
+
+      .log-box {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        height: 150px;
+        overflow-y: auto;
+        font-family: "Courier New", monospace;
+        font-size: 0.75rem;
+      }
+      .log-box::-webkit-scrollbar {
+        width: 4px;
+      }
+      .log-box::-webkit-scrollbar-thumb {
+        background: var(--border);
+        border-radius: 4px;
+      }
+
+      .log-entry {
+        padding: 2px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+        display: flex;
+        gap: 8px;
+      }
+      .log-time {
+        color: var(--muted);
+        flex-shrink: 0;
+      }
+      .log-msg.pub {
+        color: var(--accent);
+      }
+      .log-msg.recv {
+        color: var(--green);
+      }
+      .log-msg.sys {
+        color: var(--yellow);
+      }
+      .log-msg.err {
+        color: var(--red);
+      }
+
+      footer {
+        max-width: 960px;
+        margin: 24px auto 0;
+        text-align: center;
+        font-size: 0.72rem;
+        color: var(--muted);
+      }
+
+      #loginOverlay {
+        position: fixed;
+        inset: 0;
+        z-index: 999;
+        background: var(--bg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+
+      .login-box {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 40px 36px;
+        width: 100%;
+        max-width: 380px;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+      }
+
+      .login-header {
+        text-align: center;
+      }
+      .login-icon {
+        font-size: 48px;
+        display: block;
+        margin-bottom: 12px;
+      }
+      .login-header h2 {
+        font-size: 1.5rem;
+        font-weight: 700;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      .login-header p {
+        font-size: 0.8rem;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+
+      .login-fields {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .field-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .field-wrap label {
+        font-size: 0.78rem;
+        color: var(--muted);
+        font-weight: 500;
+      }
+
+      .field-input-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      .field-icon {
+        position: absolute;
+        left: 12px;
+        font-size: 16px;
+        pointer-events: none;
+      }
+      .field-input-wrap input {
+        width: 100%;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 11px 12px 11px 38px;
+        color: var(--text);
+        font-size: 0.88rem;
+        outline: none;
+        transition: border-color 0.2s;
+      }
+      .field-input-wrap input:focus {
+        border-color: var(--accent);
+      }
+      .field-input-wrap input::placeholder {
+        color: var(--muted);
+      }
+
+      .toggle-pw {
+        position: absolute;
+        right: 12px;
+        background: none;
+        border: none;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 16px;
+        padding: 0;
+        transition: color 0.2s;
+      }
+      .toggle-pw:hover {
+        color: var(--text);
+      }
+
+      .login-error {
+        background: rgba(239, 68, 68, 0.12);
+        border: 1px solid rgba(239, 68, 68, 0.3);
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 0.8rem;
+        color: var(--red);
+        text-align: center;
+        display: none;
+      }
+      .login-error.show {
+        display: block;
+      }
+
+      .btn-login {
+        width: 100%;
+        padding: 13px;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        border: none;
+        border-radius: 10px;
+        color: white;
+        font-size: 0.9rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition:
+          opacity 0.2s,
+          transform 0.1s;
+      }
+      .btn-login:hover {
+        opacity: 0.9;
+      }
+      .btn-login:active {
+        transform: scale(0.98);
+      }
+
+      .login-footer-note {
+        text-align: center;
+        font-size: 0.72rem;
+        color: var(--muted);
+      }
+
+      #appContent {
+        display: none;
+      }
+
+      @media (max-width: 700px) {
+        .grid {
+          grid-template-columns: 1fr;
+          grid-template-areas: "relay" "door" "extra" "gas" "log";
+        }
+        .gas-card {
+          flex-direction: column;
+          align-items: stretch;
+        }
+        .gas-main {
+          flex-direction: row;
+          justify-content: center;
+          gap: 12px;
+          align-items: baseline;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="loginOverlay">
+      <div class="login-box">
+        <div class="login-header">
+          <span class="login-icon">🏠</span>
+          <h2>Smart Home</h2>
+          <p>Masuk untuk mengakses dashboard</p>
+        </div>
+
+        <div class="login-fields">
+          <div class="field-wrap">
+            <label for="inputUser">Username</label>
+            <div class="field-input-wrap">
+              <span class="field-icon">👤</span>
+              <input
+                type="text"
+                id="inputUser"
+                placeholder="Masukkan username"
+                autocomplete="username"
+              />
+            </div>
+          </div>
+          <div class="field-wrap">
+            <label for="inputPass">Password</label>
+            <div class="field-input-wrap">
+              <span class="field-icon">🔑</span>
+              <input
+                type="password"
+                id="inputPass"
+                placeholder="Masukkan password"
+                autocomplete="current-password"
+              />
+              <button
+                class="toggle-pw"
+                onclick="togglePw()"
+                id="togglePwBtn"
+                title="Tampilkan password"
+              >
+                👁️
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="login-error" id="loginError">
+          Username atau password salah.
+        </div>
+
+        <button class="btn-login" onclick="doLogin()">Masuk</button>
+
+        <div class="login-footer-note">Smart Home · Arduino UNO R4 WiFi</div>
+      </div>
+    </div>
+
+    <div id="appContent">
+      <header>
+        <div class="logo">
+          <span class="logo-icon">🏠</span>
+          <div>
+            <h1>Smart Home</h1>
+            <p>Arduino UNO R4 WiFi · MQTT</p>
+          </div>
+        </div>
+        <div class="status-bar">
+          <div class="dot connecting" id="statusDot"></div>
+          <span id="statusText">Menghubungkan</span>
+        </div>
+      </header>
+
+      <div class="grid">
+        <div class="card relay-card">
+          <div class="card-header">
+            <div class="card-icon">💡</div>
+            <div>
+              <div class="card-title">Relay Control</div>
+              <div class="card-sub">4 channel</div>
+            </div>
+          </div>
+          <div class="relay-grid">
+            <div class="relay-item">
+              <div class="relay-label">Relay 1</div>
+              <div class="toggle-wrap">
+                <span class="toggle-status off" id="r1-status">OFF</span>
+                <label class="toggle"
+                  ><input
+                    type="checkbox"
+                    id="r1"
+                    onchange="toggleRelay(1, this.checked)" /><span
+                    class="slider"
+                  ></span
+                ></label>
+              </div>
+            </div>
+            <div class="relay-item">
+              <div class="relay-label">Relay 2</div>
+              <div class="toggle-wrap">
+                <span class="toggle-status off" id="r2-status">OFF</span>
+                <label class="toggle"
+                  ><input
+                    type="checkbox"
+                    id="r2"
+                    onchange="toggleRelay(2, this.checked)" /><span
+                    class="slider"
+                  ></span
+                ></label>
+              </div>
+            </div>
+            <div class="relay-item">
+              <div class="relay-label">Relay 3</div>
+              <div class="toggle-wrap">
+                <span class="toggle-status off" id="r3-status">OFF</span>
+                <label class="toggle"
+                  ><input
+                    type="checkbox"
+                    id="r3"
+                    onchange="toggleRelay(3, this.checked)" /><span
+                    class="slider"
+                  ></span
+                ></label>
+              </div>
+            </div>
+            <div class="relay-item">
+              <div class="relay-label">Relay 4</div>
+              <div class="toggle-wrap">
+                <span class="toggle-status off" id="r4-status">OFF</span>
+                <label class="toggle"
+                  ><input
+                    type="checkbox"
+                    id="r4"
+                    onchange="toggleRelay(4, this.checked)" /><span
+                    class="slider"
+                  ></span
+                ></label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card door-card">
+          <div class="card-header">
+            <div class="card-icon">🚪</div>
+            <div>
+              <div class="card-title">Lantai 1</div>
+              <div class="card-sub">Door 1</div>
+            </div>
+          </div>
+          <div class="servo-btns">
+            <button class="btn btn-open" onclick="sendDoor('OPEN1')">
+              🔓 Buka
+            </button>
+            <button class="btn btn-close" onclick="sendDoor('CLOSE1')">
+              🔒 Tutup
+            </button>
+          </div>
+          <div class="servo-state unknown" id="door-state">
+            — Belum diatur —
+          </div>
+        </div>
+
+        <div class="card extra-card">
+          <div class="card-header">
+            <div class="card-icon">🚪</div>
+            <div>
+              <div class="card-title">Lantai 2</div>
+              <div class="card-sub">Door 2</div>
+            </div>
+          </div>
+          <div class="servo-btns">
+            <button class="btn btn-open" onclick="sendExtra('OPEN2')">
+              🔓 Buka
+            </button>
+            <button class="btn btn-close" onclick="sendExtra('CLOSE2')">
+              🔒 Tutup
+            </button>
+          </div>
+          <div class="servo-state unknown" id="extra-state">
+            — Belum diatur —
+          </div>
+        </div>
+
+        <div class="card gas-card">
+          <div class="card-header">
+            <div class="card-icon">⛽</div>
+            <div>
+              <div class="card-title">Sensor Gas MQ-9</div>
+              <div class="card-sub">Gasvalue · updt 5 detik</div>
+            </div>
+          </div>
+          <div class="gas-main">
+            <div class="gas-value" id="gas-value">—</div>
+            <div class="gas-unit">Rs/R0 Ratio</div>
+          </div>
+          <div class="gas-right">
+            <div class="gas-bar-wrap">
+              <div class="gas-bar" id="gas-bar"></div>
+            </div>
+            <div class="gas-status safe" id="gas-status">Menunggu data.</div>
+          </div>
+        </div>
+
+        <div class="card log-card">
+          <div class="card-header">
+            <div class="card-icon">📋</div>
+            <div>
+              <div class="card-title">Activity Log</div>
+              <div class="card-sub">Real-time MQTT events</div>
+            </div>
+          </div>
+          <div class="log-box" id="logBox"></div>
+        </div>
+      </div>
+
+      <footer>
+        Terhubung ke <strong>broker.hivemq.com:8884</strong> (WebSocket) · By:
+        <strong>KrishhV2</strong>
+      </footer>
+    </div>
+    <!-- TAMBAH USER-->
+    <!-- KIRI ID KANAN PASSWORD (SHA-256 hash) -->
+    <script>
+      const USERS = {
+        admin:
+          "8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918",
+        krisna:
+          "d30c83737517a02b8a27b5c16f527cb015f12f1a6ca9c06b4d1d4467c59eecbb",
+        user: "04f8996da763b7a969b1028ee3007569eaf3a635486ddab211d512c85b9df8fb",
+      };
+
+      async function doLogin() {
+        const user = document.getElementById("inputUser").value.trim();
+        const pass = document.getElementById("inputPass").value;
+        const errEl = document.getElementById("loginError");
+
+        const msgBuffer = new TextEncoder().encode(pass);
+        const hashBuffer = await crypto.subtle.digest("SHA-256", msgBuffer);
+        const hashHex = Array.from(new Uint8Array(hashBuffer))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+
+        if (USERS[user] && USERS[user] === hashHex) {
+          errEl.classList.remove("show");
+          document.getElementById("loginOverlay").style.display = "none";
+          document.getElementById("appContent").style.display = "block";
+          connect();
+        } else {
+          errEl.classList.add("show");
+          document.getElementById("inputPass").value = "";
+          document.getElementById("inputPass").focus();
+        }
+      }
+
+      function togglePw() {
+        const inp = document.getElementById("inputPass");
+        const btn = document.getElementById("togglePwBtn");
+        if (inp.type === "password") {
+          inp.type = "text";
+          btn.textContent = "🙈";
+        } else {
+          inp.type = "password";
+          btn.textContent = "👁️";
+        }
+      }
+
+      document.addEventListener("keydown", (e) => {
+        if (
+          e.key === "Enter" &&
+          document.getElementById("loginOverlay").style.display !== "none"
+        ) {
+          doLogin();
+        }
+      });
+
+      const BROKER = "wss://broker.hivemq.com:8884/mqtt";
+      const CLIENT_ID =
+        "kbayu_android_1402" + Math.random().toString(16).slice(2, 8);
+      const TOPICS = {
+        relayControl: "bayu/relay/control",
+        door: "bayu/relay/door",
+        extra: "bayu/relay/extra",
+        gas: "bayu/gas/value",
+      };
+      const GAS_DANGER = 18;
+
+      let mqttClient = null;
+
+      function connect() {
+        log("sys", "Menghubungkan ke " + BROKER + " ...");
+        setStatus("connecting", "Menghubungkan");
+
+        mqttClient = mqtt.connect(BROKER, {
+          clientId: CLIENT_ID,
+          clean: true,
+          reconnectPeriod: 3000,
+        });
+
+        mqttClient.on("connect", () => {
+          setStatus("connected", "Terhubung");
+          log("sys", "✅ MQTT terhubung · " + CLIENT_ID);
+          mqttClient.subscribe(TOPICS.gas);
+        });
+
+        mqttClient.on("reconnect", () => {
+          setStatus("connecting", "Menghubungkan ulang");
+          log("sys", "reconnect");
+        });
+
+        mqttClient.on("error", (err) => {
+          setStatus("error", "Error");
+          log("err", "❌ Error: " + err.message);
+        });
+
+        mqttClient.on("offline", () => {
+          setStatus("error", "Offline");
+          log("err", "📴 Koneksi terputus");
+        });
+
+        mqttClient.on("message", (topic, payload) => {
+          const msg = payload.toString();
+          log("recv", "← [" + topic + "] " + msg);
+          if (topic === TOPICS.gas) updateGas(parseFloat(msg));
+        });
+      }
+
+      function publish(topic, msg) {
+        if (!mqttClient || !mqttClient.connected) {
+          log("err", "⚠️ Tidak terhubung");
+          return;
+        }
+        mqttClient.publish(topic, msg);
+      }
+
+      function toggleRelay(num, isOn) {
+        publish(TOPICS.relayControl, "R" + num + "_" + (isOn ? "ON" : "OFF"));
+        const el = document.getElementById("r" + num + "-status");
+        el.textContent = isOn ? "ON" : "OFF";
+        el.className = "toggle-status " + (isOn ? "on" : "off");
+        log("pub", "R" + num + " " + (isOn ? "ON" : "OFF"));
+      }
+
+      function sendDoor(cmd) {
+        publish(TOPICS.door, cmd);
+        const el = document.getElementById("door-state");
+        el.textContent = cmd === "OPEN1" ? "🔓 Terbuka" : "🔒 Tertutup";
+        el.className = "servo-state " + (cmd === "OPEN1" ? "open" : "closed");
+        log("pub", "Pintu " + (cmd === "OPEN1" ? "Terbuka" : "Tertutup"));
+      }
+
+      function sendExtra(cmd) {
+        publish(TOPICS.extra, cmd);
+        const el = document.getElementById("extra-state");
+        el.textContent = cmd === "OPEN2" ? "🔓 Terbuka" : "🔒 Tertutup";
+        el.className = "servo-state " + (cmd === "OPEN2" ? "open" : "closed");
+        log("pub", "Servo Extra " + (cmd === "OPEN2" ? "Terbuka" : "Tertutup"));
+      }
+
+      function updateGas(ratio) {
+        const valEl = document.getElementById("gas-value");
+        const barEl = document.getElementById("gas-bar");
+        const statusEl = document.getElementById("gas-status");
+
+        valEl.textContent = isNaN(ratio) ? "—" : ratio.toFixed(2);
+
+        const pct = Math.min(100, (ratio / 40) * 100);
+        barEl.style.width = pct + "%";
+
+        if (ratio < GAS_DANGER) {
+          barEl.style.background = "var(--red)";
+          statusEl.textContent = "🚨 BAHAYA! Gas Terdeteksi";
+          statusEl.className = "gas-status danger";
+          valEl.style.color = "var(--red)";
+        } else if (ratio < GAS_DANGER + 5) {
+          barEl.style.background = "var(--yellow)";
+          statusEl.textContent = "⚠️ Peringatan – Level Meningkat";
+          statusEl.className = "gas-status warning";
+          valEl.style.color = "var(--yellow)";
+        } else {
+          barEl.style.background = "var(--green)";
+          statusEl.textContent = "✅ Aman";
+          statusEl.className = "gas-status safe";
+          valEl.style.color = "var(--green)";
+        }
+      }
+
+      function setStatus(state, text) {
+        document.getElementById("statusDot").className = "dot " + state;
+        document.getElementById("statusText").textContent = text;
+      }
+
+      function log(type, msg) {
+        const box = document.getElementById("logBox");
+        const now = new Date().toLocaleTimeString("id-ID", { hour12: false });
+        const entry = document.createElement("div");
+        entry.className = "log-entry";
+        entry.innerHTML =
+          '<span class="log-time">' +
+          now +
+          '</span><span class="log-msg ' +
+          type +
+          '">' +
+          msg +
+          "</span>";
+        box.appendChild(entry);
+        box.scrollTop = box.scrollHeight;
+        while (box.children.length > 100) box.removeChild(box.firstChild);
+      }
+    </script>
+  </body>
+</html>
